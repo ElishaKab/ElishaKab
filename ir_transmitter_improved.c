@@ -27,7 +27,7 @@
  *
  * Author: Research-grade implementation - Modified
  * Date: 2025
- * Version: 2.1 - Improved button handling
+ * Version: 2.2 - Fixed command codes to match receiver
  */
 
 #include <msp430.h>
@@ -75,12 +75,16 @@
 #define NEC_REPEAT_INTERVAL 108000 /* 108ms for repeat codes */
 
 /* ============================================================================
- * COMMAND DEFINITIONS
+ * COMMAND DEFINITIONS - MATCHED TO RECEIVER
  * ============================================================================ */
-#define CMD_FORWARD  0x10  /* Binary: 0001 0000 */
-#define CMD_BACK     0x20  /* Binary: 0010 0000 */
-#define CMD_LEFT     0x40  /* Binary: 0100 0000 */
-#define CMD_RIGHT    0x80  /* Binary: 1000 0000 */
+/* These command codes MUST match the receiver's expected values:
+ * Receiver expects: VOLPLUS_CMD=0x46, VOLMINUS_CMD=0x15,
+ *                   FASTFOR_CMD=0x43, FASTBACK_CMD=0x44
+ */
+#define CMD_FORWARD  0x46  /* VOLPLUS_CMD  - Forward movement */
+#define CMD_BACK     0x15  /* VOLMINUS_CMD - Backward movement */
+#define CMD_RIGHT    0x43  /* FASTFOR_CMD  - Right turn */
+#define CMD_LEFT     0x44  /* FASTBACK_CMD - Left turn */
 
 /* Debouncing parameters - IMPROVED */
 #define DEBOUNCE_THRESHOLD 10  /* Increased to 10ms for better noise immunity */
@@ -544,6 +548,14 @@ int main(void) {
  * IMPROVEMENTS IN THIS VERSION
  * ============================================================================
  *
+ * VERSION 2.2 - CRITICAL FIX:
+ * [✓] Fixed command codes to match receiver expectations:
+ *     - Forward: 0x10 -> 0x46 (VOLPLUS_CMD)
+ *     - Back:    0x20 -> 0x15 (VOLMINUS_CMD)
+ *     - Right:   0x80 -> 0x43 (FASTFOR_CMD)
+ *     - Left:    0x40 -> 0x44 (FASTBACK_CMD)
+ *
+ * PREVIOUS VERSION 2.1:
  * [✓] Added 500ms startup settling time to prevent initial spurious signals
  * [✓] Improved button state machine with explicit states (IDLE/DEBOUNCING/PRESSED/RELEASING)
  * [✓] Increased debounce threshold from 5ms to 10ms for better noise immunity
@@ -561,12 +573,14 @@ int main(void) {
  * - NO signals from noise or floating pins (pullups + debounce)
  * - NO signals from button release (explicit release state)
  * - NO signals unless in PRESSED state
+ * - Commands now match receiver's expected values
  *
  * TESTING RECOMMENDATIONS:
  * 1. Power on with no buttons pressed -> Should see LED blink once, NO IR transmission
- * 2. Press button briefly -> Should see 3 IR frames transmitted
+ * 2. Press button briefly -> Should see 3 IR frames transmitted with CORRECT command
  * 3. Hold button -> Should see initial 3 frames + repeat codes every 108ms
  * 4. Release button -> Transmission stops immediately
  * 5. Rapid press/release -> Should handle cleanly with proper debouncing
+ * 6. Verify all 4 directions respond correctly on receiver
  *
  * ============================================================================ */
