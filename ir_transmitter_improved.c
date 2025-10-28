@@ -7,6 +7,7 @@
  *   - Signals only sent on deliberate button presses
  *   - More robust state machine with idle state
  *   - Increased debounce threshold for better noise immunity
+ *   - Continuous full frame transmission at 50ms for smooth rover control
  *
  * Hardware Requirements:
  *   MCU: MSP430FR6989 @ 1MHz DCO
@@ -27,7 +28,7 @@
  *
  * Author: Research-grade implementation - Modified
  * Date: 2025
- * Version: 2.1 - Improved button handling
+ * Version: 2.2 - Continuous transmission for rover control
  */
 
 #include <msp430.h>
@@ -72,7 +73,8 @@
 
 /* Frame spacing */
 #define NEC_FRAME_GAP    40000  /* 40ms minimum between frames */
-#define NEC_REPEAT_INTERVAL 108000 /* 108ms for repeat codes */
+#define NEC_REPEAT_INTERVAL 108000 /* 108ms for repeat codes (not used in continuous mode) */
+#define CONTINUOUS_INTERVAL 50  /* 50ms between continuous frames for held buttons */
 
 /* ============================================================================
  * COMMAND DEFINITIONS
@@ -413,32 +415,25 @@ void reset_all_buttons(void) {
  * COMMAND TRANSMISSION
  * ============================================================================ */
 
-/* Transmit initial command (full NEC frame with 2 repeats for reliability) */
+/* Transmit initial command (single frame for fast response) */
 void transmit_initial_command(uint8_t cmd) {
-    uint8_t i;
-
     /* LED on during transmission */
     P1OUT |= LED;
 
-    /* Send 3 complete frames for initial press (reliability) */
-    for (i = 0; i < 3; i++) {
-        nec_send_frame(cmd);
-        if (i < 2) {
-            delay_us(NEC_FRAME_GAP);  /* 40ms gap between frames */
-        }
-    }
+    /* Send single frame - continuous mode will send repeats if held */
+    nec_send_frame(cmd);
 
     /* LED off */
     P1OUT &= ~LED;
 }
 
-/* Transmit repeat code (for held button) */
-void transmit_repeat_code(void) {
+/* Transmit continuous command (full frame for held button) */
+void transmit_continuous_command(uint8_t cmd) {
     /* LED on */
     P1OUT |= LED;
 
-    /* Send repeat code */
-    nec_send_repeat();
+    /* Send full NEC frame for continuous control */
+    nec_send_frame(cmd);
 
     /* LED off */
     P1OUT &= ~LED;
@@ -504,18 +499,18 @@ int main(void) {
             current_cmd = cmd;
             hold_timer = 0;
 
-            /* Transmit initial command (3 frames for reliability) */
+            /* Transmit initial command (single frame for fast response) */
             transmit_initial_command(cmd);
 
         } else if (current_cmd != 0 && any_button_pressed()) {
-            /* Button is being HELD (still pressed) */
+            /* Button is being HELD (still pressed) - CONTINUOUS MODE */
             hold_timer++;
 
             /* Verify the held button matches the current command */
             if (get_pressed_command() == current_cmd) {
-                /* Send repeat code every 108ms (standard NEC repeat interval) */
-                if (hold_timer >= 108) {
-                    transmit_repeat_code();
+                /* Send FULL FRAME every 50ms for continuous rover control */
+                if (hold_timer >= CONTINUOUS_INTERVAL) {
+                    transmit_continuous_command(current_cmd);
                     hold_timer = 0;
                 }
             } else {
@@ -554,6 +549,8 @@ int main(void) {
  * [✓] Command verification for held buttons (prevents cross-talk)
  * [✓] No transmission possible until button fully debounced
  * [✓] Removed REPEAT_DELAY that was blocking in release path
+ * [✓] CONTINUOUS MODE: Full frames sent every 50ms while button held
+ * [✓] Optimized initial transmission: 1 frame instead of 3 for faster response
  *
  * GUARANTEED BEHAVIOR:
  * - NO signals sent during startup (500ms settling period)
@@ -561,12 +558,20 @@ int main(void) {
  * - NO signals from noise or floating pins (pullups + debounce)
  * - NO signals from button release (explicit release state)
  * - NO signals unless in PRESSED state
+ * - CONTINUOUS signals while held: 20 full frames per second (50ms interval)
+ *
+ * ROVER CONTROL BEHAVIOR:
+ * - Press Forward -> Rover starts moving forward immediately
+ * - Hold Forward -> Rover continues moving forward (20 commands/sec)
+ * - Release -> Rover stops immediately (no more commands sent)
+ * - Same behavior for Back, Left, Right
  *
  * TESTING RECOMMENDATIONS:
  * 1. Power on with no buttons pressed -> Should see LED blink once, NO IR transmission
- * 2. Press button briefly -> Should see 3 IR frames transmitted
- * 3. Hold button -> Should see initial 3 frames + repeat codes every 108ms
+ * 2. Press button briefly -> Should see 1 IR frame transmitted
+ * 3. Hold button -> Should see initial frame + continuous frames every 50ms
  * 4. Release button -> Transmission stops immediately
  * 5. Rapid press/release -> Should handle cleanly with proper debouncing
+ * 6. Rover test -> Should move continuously while button held, stop when released
  *
  * ============================================================================ */
